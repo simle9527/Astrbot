@@ -18,7 +18,7 @@
 - **按需召回**：通过归档标识、关键词、日期等方式取回逐字原文；默认单次最多 5 条、2000 字符。
 - **群聊分流**：名单内的 QQ 群可独立归档与驱逐；名单外的群只做普通上下文裁剪，不归档、不驱逐。
 - **只追加归档**：归档段内禁止修改或删除已写入的原文，索引可重建。
-- **可选语义召回**：可接入 LivingMemory 的外部检索接口；调用失败时自动降级到本地检索。
+- **可选语义召回**：可接入 LivingMemory 的外部检索接口，使用 `aiohttp` 异步请求，不阻塞事件循环；调用失败时自动降级到本地检索。
 
 ## 兼容性
 
@@ -32,7 +32,8 @@
 
 在 AstrBot 的插件市场搜索 **原文归档 · 上下文驱逐 · 按需召回** 并安装，或将本仓库放到 AstrBot 的 `data/plugins/astrbot_plugin_archive_evict` 目录后重启。
 
-安装后请先在插件配置页检查归档根目录与水位，再按需要关闭演练模式。
+安装后请先在插件配置页检查模型窗口与驱逐水位，再按需要关闭演练模式。
+归档文件固定保存在 AstrBot 的 `data/plugin_data/astrbot_plugin_archive_evict/` 目录下（通过 `StarTools.get_data_dir` 获取），不支持自定义外部路径，便于随 AstrBot 数据统一迁移、备份与审计。
 
 ## 配置
 
@@ -42,7 +43,6 @@
 |---|---|---|
 | `archive_evict_enabled` | `true` | 私聊及群聊归档、驱逐的总开关 |
 | `recall_enabled` | `true` | 私聊召回总开关 |
-| `root_dir` | `C:\AstrBotArchive\archive_evict` | 归档根目录，必须是已存在盘符下的绝对路径；请按你的环境修改 |
 | `evict_trigger_tokens` | `500000` | 私聊驱逐触发水位 |
 | `retain_tokens` | `150000` | 私聊驱逐后的目标保留水位，必须小于触发水位 |
 | `model_total_window` | `1000000` | 模型上下文总窗口 |
@@ -58,7 +58,7 @@
 | `auto_recall` | `false` | 每轮自动检索并注入原文，不经过模型决定 |
 | `lm_enabled` | `false` | 启用 LivingMemory 语义召回；需要另行配置 API 地址与密钥 |
 
-归档根目录不要放在 AstrBot 或 LivingMemory 的数据目录内。归档为本地明文 SQLite，请将 `root_dir` 指向有适当访问权限的位置。
+归档为本地明文 SQLite，保存在 `data/plugin_data/astrbot_plugin_archive_evict/` 内，请注意该目录的文件访问权限。
 
 ## 命令
 
