@@ -2,7 +2,7 @@
 """环境能力探测：把设计里所有【需确认】项变成一条命令的实测输出。
 
 用法（在插件目录下）：
-    python -m core.probe --root "C:\\AstrBotArchive\\archive_evict"
+    python -m core.probe
     python -m core.probe --root "..." --window 1000000 --out-reserve 8192
 
 输出为纯文本报告，可直接贴回设计文档的"接口确认清单"。
@@ -124,7 +124,8 @@ def main(argv: list[str] | None = None) -> int:
     from .config import ConfigError, validate_config
 
     parser = argparse.ArgumentParser(description="archive-evict 环境探测")
-    parser.add_argument("--root", required=True, help="归档根目录（绝对路径）")
+    parser.add_argument("--root", default=None,
+                        help="可选指定探测目录；默认 data/plugin_data/astrbot_plugin_archive_evict")
     parser.add_argument("--window", type=int, default=1_000_000, help="模型总窗口【需确认】")
     parser.add_argument("--out-reserve", type=int, default=8192, help="输出预留【需确认】")
     parser.add_argument("--trigger", type=int, default=500_000)
@@ -132,6 +133,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--init", action="store_true",
                         help="初始化 catalog.sqlite（幂等；仅建表，不写任何归档数据）")
     args = parser.parse_args(argv)
+    if not args.root:
+        from astrbot.core.utils.astrbot_path import get_astrbot_data_path
+        args.root = str(Path(get_astrbot_data_path())
+                        / "plugin_data" / "astrbot_plugin_archive_evict")
 
     try:
         cfg, warnings = validate_config({
