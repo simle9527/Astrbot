@@ -5,7 +5,8 @@
   * 配置对象不可变（frozen dataclass）。改动 = 构造新对象；旧对象对进行中的调用继续生效，
     因此天然满足"驱逐上限下一轮判断生效、保留上限下一次驱逐生效"。
   * 校验失败抛 ConfigError，调用方必须保留旧对象并记录告警（config_change_log + alarm_log）。
-  * root_dir 必须是绝对路径；盘符/UNC 不存在时拒绝启动。
+  * root_dir 由插件入口固定为 data/plugin_data/astrbot_plugin_archive_evict；
+    核心层接收的 root_dir 仅用于内部/测试传入，不读取用户配置的外部路径。
   * 三个核心函数只接收已校验的 ArchiveConfig，不读取任何全局配置变量。
 
 未运行，待本地验证（本文件随 P0 一起由 tests/test_p0.py 覆盖）。
