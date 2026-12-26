@@ -11,12 +11,6 @@
     "hint": "开启后：私聊中模型可以用 archive_recall 工具按关键词或日期取回逐字原文，管理员可用 /arch recall，auto_recall 开启时还会每轮自动注入；群聊不做群内归档召回。关闭后：以上召回全部停用。注意：召回与归档互相独立——关掉归档只意味着不再新增，历史归档仍能被召回；关掉召回不影响归档和驱逐。",
     "default": true
   },
-  "root_dir": {
-    "type": "string",
-    "description": "归档根目录（绝对路径）",
-    "hint": "必须写绝对路径，例如 C:\\\\AstrBotArchive\\\\archive_evict。相对路径或盘符不存在时插件拒绝启动并告警。归档文件不得放在 AstrBot 或 LivingMemory 的数据目录内。",
-    "default": "C:\\AstrBotArchive\\archive_evict"
-  },
   "segment_prefix": {
     "type": "string",
     "description": "分段文件名前缀",
