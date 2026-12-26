@@ -1,0 +1,203 @@
+{
+  "archive_evict_enabled": {
+    "type": "bool",
+    "description": "① 私聊归档 + 驱逐",
+    "hint": "开启后：私聊对话逐字写入归档；私聊超过私聊驱逐水位时，把最旧的整轮驱逐出去、换成一个归档标签（标签里带 archive_id 和时间范围），再按 inject_mode 接管上下文。指定群聊的归档+驱逐另由下方「群聊归档+驱逐」开关控制，未指定的群仍走群聊上下文裁剪。注意：本项同时是归档+驱逐总闸，关闭后私聊与下方所有群聊的归档、驱逐、裁剪都停用；已有归档数据原样保留。",
+    "default": true
+  },
+  "recall_enabled": {
+    "type": "bool",
+    "description": "② 私聊召回",
+    "hint": "开启后：私聊中模型可以用 archive_recall 工具按关键词或日期取回逐字原文，管理员可用 /arch recall，auto_recall 开启时还会每轮自动注入；群聊不做群内归档召回。关闭后：以上召回全部停用。注意：召回与归档互相独立——关掉归档只意味着不再新增，历史归档仍能被召回；关掉召回不影响归档和驱逐。",
+    "default": true
+  },
+  "root_dir": {
+    "type": "string",
+    "description": "归档根目录（绝对路径）",
+    "hint": "必须写绝对路径，例如 C:\\\\AstrBotArchive\\\\archive_evict。相对路径或盘符不存在时插件拒绝启动并告警。归档文件不得放在 AstrBot 或 LivingMemory 的数据目录内。",
+    "default": "C:\\AstrBotArchive\\archive_evict"
+  },
+  "segment_prefix": {
+    "type": "string",
+    "description": "分段文件名前缀",
+    "hint": "产物为 {前缀}_YYYY-MM.sqlite。YYYY-MM 段标识必须保留，不能去掉。仅允许字母数字 . _ -。",
+    "default": "archive"
+  },
+  "evict_trigger_tokens": {
+    "type": "int",
+    "description": "私聊驱逐水位（token）",
+    "hint": "私聊会话历史 token 达到该值时触发驱逐，不影响群聊；群聊使用插件底部的「群聊驱逐水位」。必须在下一轮请求判断时才生效。默认 500000。",
+    "default": 500000
+  },
+  "retain_tokens": {
+    "type": "int",
+    "description": "私聊保留水位（token）",
+    "hint": "私聊驱逐后保留的最近原文目标量，必须小于私聊驱逐水位，不影响群聊。因整轮边界，实际值可能略高于此值，会在 evict_log 中记录实际值。默认 150000。",
+    "default": 150000
+  },
+  "model_total_window": {
+    "type": "int",
+    "description": "模型总窗口（token）",
+    "hint": "用于校验：触发水位 + 固定注入 + 输出预留 不得超过此值。请按实际使用的模型填写；填 0 会拒绝启动。",
+    "default": 1000000
+  },
+  "output_reserve_tokens": {
+    "type": "int",
+    "description": "输出预留（token）",
+    "hint": "单次回复预留的 token。默认值尚无公认取值，需按实际模型填写；填 0 会拒绝启动。",
+    "default": 8192
+  },
+  "fixed_inject_tokens_reserved": {
+    "type": "int",
+    "description": "固定注入预留（token）",
+    "hint": "身份/人设/长期约定/召回片段/系统提示/工具定义的估算占用，参与窗口校验，不计入驱逐预算。",
+    "default": 20000
+  },
+  "disk_warn_free_bytes": {
+    "type": "int",
+    "description": "磁盘余量告警阈值（字节）",
+    "hint": "低于该值时只告警，绝不自动删除原文。建议 20 GiB = 21474836480。填 0 表示关闭磁盘告警。",
+    "default": 21474836480
+  },
+  "recall_max_items": {
+    "type": "int",
+    "description": "召回条数上限",
+    "hint": "单次召回到上下文的最大片段数，默认 5。超出按优先级截断。",
+    "default": 5
+  },
+  "recall_max_chars": {
+    "type": "int",
+    "description": "召回字符上限",
+    "hint": "单次召回的字符总数上限，默认 2000，头部标注也计入。绝不越界。",
+    "default": 2000
+  },
+  "inject_mode": {
+    "type": "string",
+    "description": "上下文注入模式",
+    "hint": "off=只归档不干预；shadow=照常计算并记录，但不改写请求（建议先跑几天）；replace=真正用归档视图替换 req.contexts。",
+    "default": "shadow"
+  },
+  "sqlite_busy_timeout_ms": {
+    "type": "int",
+    "description": "SQLite busy_timeout（毫秒）",
+    "hint": "写入串行化依赖 BEGIN IMMEDIATE + 该超时。默认 5000。",
+    "default": 5000
+  },
+  "dry_run": {
+    "type": "bool",
+    "description": "演练模式",
+    "hint": "开启时只计算驱逐计划并记录，不改 anything 的视图状态。用于首次上线观察。",
+    "default": true
+  },
+  "auto_recall": {
+    "type": "bool",
+    "description": "自动召回（每轮注入原文，不经过模型判断）",
+    "hint": "开启后每轮请求前，程序直接用你这句话去归档里检索，并把命中的原文片段注入上下文，模型不需要自己决定要不要查。代价：每轮多一次检索（10~20ms）和约 900 token。依赖下方「启用 LivingMemory 语义召回」——那里关掉，这里也会自动跳过。",
+    "default": false
+  },
+  "lm_enabled": {
+    "type": "bool",
+    "description": "启用 LivingMemory 语义召回",
+    "hint": "开启后在本地关键词检索之外，叠加 LM 的语义召回（经 HTTP 外部 API）。失败自动降级到本地，不影响归档与驱逐。",
+    "default": false
+  },
+  "lm_base_url": {
+    "type": "string",
+    "description": "LivingMemory 外部 API 地址",
+    "hint": "LM 设置里 external_api.enabled=true 后才有此服务，默认监听 127.0.0.1:7801。",
+    "default": "http://127.0.0.1:7801/page/external"
+  },
+  "lm_api_key": {
+    "type": "string",
+    "description": "LivingMemory API Key（lm_ 开头）",
+    "hint": "在 QQ 里发 /lmem apikey create <名字> read 获取，明文只显示一次。此值不会被写入日志或归档。",
+    "default": ""
+  },
+  "lm_top_k": {
+    "type": "int",
+    "description": "语义召回条数",
+    "hint": "向 LM 请求的语义命中数量，上限 20。命中后会再回源成本会话原文。",
+    "default": 5
+  },
+  "lm_time_window_min": {
+    "type": "int",
+    "description": "时间桥窗口（分钟）",
+    "hint": "用 LM 记忆的 create_time 在本会话归档里前后取多少分钟内的原文。",
+    "default": 15
+  },
+  "lm_timeout_ms": {
+    "type": "int",
+    "description": "访问 LM 的超时（毫秒）",
+    "hint": "超时即降级本地检索，不阻塞回复。",
+    "default": 3000
+  },
+  "group_trim_enabled": {
+    "type": "bool",
+    "description": "群聊上下文裁剪",
+    "hint": "只对没有加入「群聊归档+驱逐 QQ 群号」列表的群生效：按群聊保留 token 裁掉更早的上下文（按整条切），不归档、不召回、不驱逐。名单内的群不参与这项裁剪。",
+    "default": true
+  },
+  "group_trim_tokens": {
+    "type": "int",
+    "description": "群聊保留的 token 上限",
+    "hint": "30000 约等于 120 条消息、一天半的群聊量。数值越小越省，但模型越容易接不上话。",
+    "default": 30000
+  },
+  "cipher_enabled": {
+    "type": "bool",
+    "description": "归档加密开关",
+    "hint": "加密方案（SQLCipher / 文件系统加密）尚未确定，保持 false。置 true 会拒绝启动。",
+    "default": false
+  },
+  "time_first_recall": {
+    "type": "bool",
+    "description": "时间优先召回",
+    "hint": "当你的话里出现日期（11月2号 / 上周 / 昨天 / 前天 / 11-02），程序不再做语义搜索，直接按那一天把原文取出来。日期是精确匹配，命中率 100%；语义搜索只能碰运气。关掉后所有查询都走语义检索。",
+    "default": true
+  },
+  "conditional_inject": {
+    "type": "bool",
+    "description": "条件注入（只在可能问旧事时才注入）",
+    "hint": "开启后，只有当你的话里出现回忆词（记得 / 想起 / 上次 / 那天 / 之前 / 说过…）或日期时，才去检索并注入原文；日常闲聊（今天吃什么、在吗）不注入。既省 token 又避免把无关片段塞给模型。关掉则每轮都注入。",
+    "default": true
+  },
+  "coverage_index": {
+    "type": "bool",
+    "description": "归档覆盖索引",
+    "hint": "每轮在上下文里附一小段（约 150 token）『最近哪些天有记录、各多少轮』。作用是让模型知道库里到底有什么，避免它把『没印象』说成『那几天没有』。关掉后模型只能靠检索结果猜库里有什么。",
+    "default": true
+  },
+  "cross_session_recall": {
+    "type": "bool",
+    "description": "跨会话召回（私聊能查到自己说过的话，含群聊）",
+    "hint": "开启后，私聊检索会把你在群里说过的话一起查出来（结果前面标「群」）。只跨到你自己（u:<uid>）的那条分支，别人的发言不会被带进私聊。依赖下方「群聊归档+驱逐」——那里关掉或群号未加入列表，群里就没有可查的新内容。",
+    "default": true
+  },
+  "group_archive": {
+    "type": "bool",
+    "description": "群聊归档+驱逐（只对下方指定 QQ 群号有效）",
+    "hint": "群聊归档+驱逐总开关，只对下方「群聊归档+驱逐 QQ 群号（不参与上下文裁剪）」列出的群生效：这些群把用户消息和回复写入归档，并按插件底部的群聊驱逐水位/群聊保留水位驱逐最旧整轮、生成归档标签、按 inject_mode 接管上下文（不参与普通上下文裁剪）。未列出的群仍只走「群聊上下文裁剪」，不归档也不驱逐。关闭后名单内的群不归档、不驱逐，也不回退到普通裁剪。",
+    "default": true
+  },
+  "group_archive_whitelist": {
+    "type": "list",
+    "description": "群聊归档+驱逐 QQ 群号（不参与上下文裁剪）",
+    "items": {
+      "type": "string"
+    },
+    "hint": "每项填写一个纯数字 QQ 群号（不是群名称或完整会话标识）。只有这里列出的群参与群聊归档+驱逐，按插件底部的群聊水位执行；这些群不参与普通群聊上下文裁剪。未列出的群依然只走群聊上下文裁剪，不归档也不驱逐。留空表示没有群参与归档+驱逐，所有群仍只裁剪。需同时开启上方「群聊归档+驱逐」总开关；私聊不受影响。",
+    "default": []
+  },
+  "group_evict_trigger_tokens": {
+    "type": "int",
+    "description": "群聊驱逐水位（token）",
+    "hint": "仅用于上方「群聊归档+驱逐 QQ 群号」中列出的群：整群上下文 token 达到该值时触发归档驱逐，与上方私聊驱逐水位互不影响。必须在下一轮请求判断时才生效。默认 500000。",
+    "default": 500000
+  },
+  "group_retain_tokens": {
+    "type": "int",
+    "description": "群聊保留水位（token）",
+    "hint": "仅用于上述群聊归档+驱逐：驱逐后保留的最近原文目标量，必须小于群聊驱逐水位，与上方私聊保留水位互不影响。因整轮边界，实际值可能略高于此值并记入 evict_log。默认 150000。",
+    "default": 150000
+  }
+}
