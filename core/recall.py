@@ -146,14 +146,14 @@ def _count_like(cfg, segment_name: str, session_key: str, text: str,
         conn.close()
 
 
-def recall_segments(cfg, session_key: str, query: str | None = None,
-                    ts_from: Any = None, ts_to: Any = None,
-                    archive_ids: Iterable[str] | None = None,
-                    use_lm: bool | None = None) -> dict:
+async def recall_segments(cfg, session_key: str, query: str | None = None,
+                          ts_from: Any = None, ts_to: Any = None,
+                          archive_ids: Iterable[str] | None = None,
+                          use_lm: bool | None = None) -> dict:
     """返回 {text, items[], used_chars, truncated, skipped, backend, alarms[], lm_hits}。
 
-    use_lm 默认取 cfg.lm_enabled；开启时在本地检索之后叠加 LivingMemory 语义召回，
-    失败只记告警并回落到本地结果，绝不影响调用方。
+    use_lm 默认取 cfg.lm_enabled；开启时在本地检索之后叠加 LivingMemory 语义召回
+    （aiohttp 异步请求，不阻塞事件循环），失败只记告警并回落到本地结果，绝不影响调用方。
     """
     require_session_key(session_key)
     max_items, max_chars = int(cfg.recall_max_items), int(cfg.recall_max_chars)
@@ -224,7 +224,7 @@ def recall_segments(cfg, session_key: str, query: str | None = None,
             want_lm = cfg.lm_enabled if use_lm is None else bool(use_lm)
             lm_hits = 0
             if want_lm:
-                lm_hits = _augment_from_lm(cfg, session_key, query, rows, segments, alarms)
+                lm_hits = await _augment_from_lm(cfg, session_key, query, rows, segments, alarms)
                 if lm_hits:
                     backend = ("lm+fts" if rows else "lm")
             else:
@@ -297,8 +297,8 @@ def _lm_keywords(text: str, n: int = 3) -> list[str]:
     return out[:n]
 
 
-def _augment_from_lm(cfg, session_key: str, query: str, sink: dict,
-                     segments: list[str], alarms: list[dict]) -> int:
+async def _augment_from_lm(cfg, session_key: str, query: str, sink: dict,
+                           segments: list[str], alarms: list[dict]) -> int:
     """用 LivingMemory 的语义命中，反查我们归档里的逐字原文。
 
     LM 返回的是摘要（不是原话），且 session_id 恒为 livingmemory:global，
@@ -312,7 +312,7 @@ def _augment_from_lm(cfg, session_key: str, query: str, sink: dict,
     except Exception:                                    # pragma: no cover
         return 0
     try:
-        hits = LMClient(cfg).recall(query, k=int(cfg.lm_top_k))
+        hits = await LMClient(cfg).recall(query, k=int(cfg.lm_top_k))
     except LMError as exc:
         alarms.append({"code": "LM_RECALL_FAILED", "detail": str(exc)})
         return 0
