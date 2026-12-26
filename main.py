@@ -57,7 +57,7 @@ _GROUP_HISTORY_USER = "__group_history__"
 
 @register(PLUGIN_NAME, "YG",
           "原文按月分段只追加归档；按 token 水位驱逐最旧整轮的上下文视图；按会话键按需召回原文。",
-          "0.3.0", "")
+          "0.3.1", "")
 class ArchiveEvictPlugin(Star):
     def __init__(self, context: Context, config=None):
         super().__init__(context)
