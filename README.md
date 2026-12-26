@@ -7,7 +7,7 @@
 插件不改写 AstrBot 内置的会话历史，不接管对话存储，也不替换系统提示词或当前用户消息。
 
 - 插件标识：`astrbot_plugin_archive_evict`
-- 当前版本：`0.3.0`
+- 当前版本：`0.3.1`
 - 作者：YG
 - 仓库：<https://github.com/simle9527/Astrbot>
 
