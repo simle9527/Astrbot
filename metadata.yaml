@@ -13,7 +13,7 @@ help: |
   /arch recall id:<id>  按 archive_id 精确召回
   /arch evict           手动触发一次驱逐（管理员）
   /arch set <key> <val> 修改配置（管理员，越界值会被拒绝并保留旧值）
-version: 0.3.0
+version: 0.3.1
 author: YG
 repo: https://github.com/simle9527/Astrbot
 astrbot_version: ">=4.29,<5"
