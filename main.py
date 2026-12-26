@@ -22,12 +22,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from pathlib import Path
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.event.filter import EventMessageType, PermissionType, permission_type
 from astrbot.api.provider import LLMResponse, ProviderRequest
-from astrbot.api.star import Context, Star, register
+from astrbot.api.star import Context, Star, StarTools, register
 
 try:  # 作为普通包导入（测试）时走绝对导入
     from .core import catalog as cat
@@ -83,9 +84,20 @@ class ArchiveEvictPlugin(Star):
                 logger.error("[archive_evict] 初始化失败：%r", exc)
 
     # ------------------------------------------------------------ 配置
+    def _archive_root_dir(self) -> Path:
+        """归档固定存于 data/plugin_data/astrbot_plugin_archive_evict，不写入任意路径。"""
+        return StarTools.get_data_dir(PLUGIN_NAME)
+
     def _load_config(self, raw: dict, actor: str = "unknown") -> bool:
         try:
-            cfg, warnings = validate_config(raw, base=self._cfg)
+            clean = dict(raw)
+            requested = clean.pop("root_dir", None)
+            clean["root_dir"] = str(self._archive_root_dir())
+            cfg, warnings = validate_config(clean, base=self._cfg)
+            if requested and Path(str(requested)) != cfg.root_dir:
+                warnings.append(
+                    "归档目录固定为 data/plugin_data/astrbot_plugin_archive_evict，"
+                    "已忽略外部 root_dir")
             self._cfg, self._warnings = cfg, warnings
             for w in warnings:
                 logger.warning("[archive_evict] 配置告警：%s", w)
@@ -343,7 +355,7 @@ class ArchiveEvictPlugin(Star):
 
             # 召回独立于归档+驱逐：即使上面整段关了，自动召回照常工作
             if want_recall:
-                self._inject_auto_recall(cfg, key, req)
+                await self._inject_auto_recall(cfg, key, req)
         except Exception as exc:
             logger.error("[archive_evict] 请求前处理失败，放弃注入：%r", exc)
 
@@ -372,12 +384,12 @@ class ArchiveEvictPlugin(Star):
             return "请至少给一个关键词，或给一个日期（如 11月2号 / 11-02 / 昨天）。"
         try:
             # 先纯本地检索：LM 每轮已经自动注入过摘要，这里再调一次就是同一轮查两遍
-            res = recall_segments(cfg, key, query=(query or "").strip(),
-                                  ts_from=ts_from, ts_to=ts_to, use_lm=False)
+            res = await recall_segments(cfg, key, query=(query or "").strip(),
+                                        ts_from=ts_from, ts_to=ts_to, use_lm=False)
             if not res["items"] and cfg.lm_enabled:
                 # 本地无果才回落语义：此时 LM 那一次调用是"补漏"，不是重复
-                res = recall_segments(cfg, key, query=(query or "").strip(),
-                                      ts_from=ts_from, ts_to=ts_to, use_lm=True)
+                res = await recall_segments(cfg, key, query=(query or "").strip(),
+                                            ts_from=ts_from, ts_to=ts_to, use_lm=True)
         except Exception as exc:
             logger.error("[archive_evict] archive_recall 失败：%r", exc)
             return "归档检索出错。"
@@ -403,7 +415,7 @@ class ArchiveEvictPlugin(Star):
         if action == "usage":
             return self._cmd_usage(rest)
         if action == "recall":
-            return self._cmd_recall(event, rest)
+            return await self._cmd_recall(event, rest)
         if action in ("evict", "set"):
             if not event.is_admin():
                 return "该子命令仅管理员可用。"
@@ -476,18 +488,18 @@ class ArchiveEvictPlugin(Star):
         finally:
             conn.close()
 
-    def _cmd_recall(self, event: AstrMessageEvent, rest: str) -> str:
+    async def _cmd_recall(self, event: AstrMessageEvent, rest: str) -> str:
         if self._cfg is None:
             return "配置未就绪"
         if not self._cfg.recall_enabled:
             return "召回功能未启用（recall_enabled=false）。"
         key = self._session_key(event)
         if rest.startswith("id:"):
-            res = recall_segments(self._cfg, key, archive_ids=[rest[3:].strip()])
+            res = await recall_segments(self._cfg, key, archive_ids=[rest[3:].strip()])
         elif rest.strip():
-            res = recall_segments(self._cfg, key, query=rest.strip(), use_lm=False)
+            res = await recall_segments(self._cfg, key, query=rest.strip(), use_lm=False)
             if not res["items"] and self._cfg.lm_enabled:
-                res = recall_segments(self._cfg, key, query=rest.strip(), use_lm=True)
+                res = await recall_segments(self._cfg, key, query=rest.strip(), use_lm=True)
         else:
             return "用法：/arch recall <关键词> 或 /arch recall id:<archive_id>"
         if not res["items"]:
@@ -511,6 +523,9 @@ class ArchiveEvictPlugin(Star):
         if len(pair) != 2:
             return "用法：/arch set <配置键> <值>"
         key, value = pair[0].strip(), pair[1].strip()
+        if key == "root_dir":
+            return ("归档目录固定为 data/plugin_data/astrbot_plugin_archive_evict，"
+                    "不支持自定义外部路径。")
         old = getattr(self._cfg, key, "<未配置>")
         raw = dict(self.config) if hasattr(self.config, "keys") else {}
         raw[key] = value
@@ -579,7 +594,7 @@ class ArchiveEvictPlugin(Star):
         self._cov_cache = {"key": key, "ts": now, "text": text}
         return text
 
-    def _inject_auto_recall(self, cfg, key: str, req: ProviderRequest) -> None:
+    async def _inject_auto_recall(self, cfg, key: str, req: ProviderRequest) -> None:
         """auto_recall=true 时：程序自己检索并把原文注入，不经过模型判断。
 
         三层增强（各有独立开关）：
@@ -615,21 +630,21 @@ class ArchiveEvictPlugin(Star):
 
             if need:
                 if ts_from is not None:
-                    res = recall_segments(cfg, key, query="", ts_from=ts_from,
-                                          ts_to=ts_to, use_lm=False)
+                    res = await recall_segments(cfg, key, query="", ts_from=ts_from,
+                                                ts_to=ts_to, use_lm=False)
                     mode, head = "time", "【归档原文·当日记录】"
                 else:
                     # 先按剥出来的关键词做本地检索（最多 3 个候选），
                     # 都不中才交给 LM 做一次语义补漏——避免每轮都调 LM。
                     res, mode, used = None, "semantic", ""
                     for cand in (_query_candidates(prompt) or [prompt]):
-                        r = recall_segments(cfg, key, query=cand, use_lm=False)
+                        r = await recall_segments(cfg, key, query=cand, use_lm=False)
                         if r["items"]:
                             res, used = r, cand
                             break
                     if res is None:
-                        res = recall_segments(cfg, key, query=prompt,
-                                              use_lm=bool(cfg.lm_enabled))
+                        res = await recall_segments(cfg, key, query=prompt,
+                                                    use_lm=bool(cfg.lm_enabled))
                         used = prompt
                     head = "【归档原文·相关片段】"
                     if used and used != prompt:
