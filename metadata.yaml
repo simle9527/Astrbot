@@ -1,0 +1,23 @@
+name: astrbot_plugin_archive_evict
+display_name: 原文归档 · 上下文驱逐 · 按需召回
+short_desc: 原文按月分段只追加归档；私聊与指定群聊按各自 token 水位驱逐最旧整轮；按会话键按需召回原始记录。
+desc: >
+  旁挂式实现：AstrBot 内置会话历史不改写，本插件在消息事件中把原文落盘为按月分段的 SQLite，
+  在 LLM 请求前按各自 token 水位（私聊、指定群聊分别默认 500k 触发 / 150k 保留）把最旧的整轮从
+  上下文视图中移出并替换为归档标签；未指定的群仍只做普通裁剪。需要时按会话键召回原文，归档只追加、
+  不删除，索引可重建。
+help: |
+  /arch status          查看会话水位、视图与闸门状态
+  /arch probe           输出环境探测（FTS5 / WAL / tzdata / 根目录写权限 / 剩余空间）
+  /arch recall <关键词>  按关键词召回原文片段（默认 5 条 / 2000 字符）
+  /arch recall id:<id>  按 archive_id 精确召回
+  /arch evict           手动触发一次驱逐（管理员）
+  /arch set <key> <val> 修改配置（管理员，越界值会被拒绝并保留旧值）
+version: 0.3.0
+author: YG
+repo: https://github.com/simle9527/Astrbot
+astrbot_version: ">=4.29,<5"
+support_platforms:
+  - aiocqhttp
+  - qq_official
+  - telegram
